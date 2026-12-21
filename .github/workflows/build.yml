@@ -1,0 +1,72 @@
+name: build
+
+# main에 푸시하면:
+# - 정적 빌드를 GitHub Pages(mochilabs.github.io / siru.moe)에 배포해요.
+# - build/ 내용을 siru.moe.zip으로 묶어서 "site" 릴리스에도 덮어써요.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run build
+
+      - name: Zip build
+        run: cd build && zip -qr ../siru.moe.zip .
+
+      - name: Publish to "site" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git tag -f site
+          git push -f origin site
+          notes="main ${GITHUB_SHA::7} 빌드예요. main에 푸시할 때마다 자동으로 바뀌어요."
+          if gh release view site >/dev/null 2>&1; then
+            gh release upload site siru.moe.zip --clobber
+            gh release edit site --notes "$notes"
+          else
+            gh release create site siru.moe.zip --title "siru.moe 최신 빌드" --notes "$notes" --latest
+          fi
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v6
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: build
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
